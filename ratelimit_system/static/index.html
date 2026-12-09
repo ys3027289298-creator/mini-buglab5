@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>限流额度面板 · ratelimit-system</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --hairline: #e1e0d9;
+    --track: #eceae3;
+    --blue: #2a78d6;        /* sequential blue 450（额度条） */
+    --blue-soft: #cde2fb;
+    --good: #006300;        /* 成功文字 */
+    --critical: #d03b3b;    /* 严重/拒绝 */
+    --warning: #fab219;
+    --ring: rgba(11,11,11,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --ink: #f0efec;
+      --ink-2: #c3c2b7;
+      --muted: #898781;
+      --hairline: #2c2c2a;
+      --track: #2c2c2a;
+      --blue: #3987e5;
+      --blue-soft: #1c5cab;
+      --good: #0ca30c;
+      --critical: #e66767;
+      --ring: rgba(255,255,255,0.10);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC",
+                 "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.5;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 24px 48px; }
+  header.top { display: flex; align-items: flex-end; justify-content: space-between;
+               gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; letter-spacing: .2px; }
+  .sub { color: var(--ink-2); font-size: 13px; }
+  .status-pill { display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--ring); background: var(--surface); border-radius: 999px;
+    padding: 6px 12px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .dot.stale { background: var(--warning); }
+  .dot.err { background: var(--critical); }
+
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px;
+           margin-bottom: 18px; }
+  .tile { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px;
+          padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .tile .value { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .value small { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+
+  .card { background: var(--surface); border: 1px solid var(--hairline);
+          border-radius: 12px; overflow: hidden; }
+  .card-head { padding: 14px 18px; border-bottom: 1px solid var(--hairline);
+               display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .card-head h2 { font-size: 15px; margin: 0; font-weight: 650; }
+  .card-head .hint { color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 11px 18px; border-bottom: 1px solid var(--hairline);
+           vertical-align: middle; }
+  th { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: none; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .caller { font-weight: 600; }
+  .iface { color: var(--ink-2); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+           font-size: 12.5px; }
+  .meter-cell { min-width: 190px; }
+  .meter-row { display: flex; align-items: center; gap: 10px; }
+  .track { flex: 1; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+  .fill { height: 100%; border-radius: 4px; background: var(--blue);
+          transition: width .35s ease, background-color .2s ease; min-width: 2px; }
+  .fill.low { background: var(--critical); }
+  .meter-text { width: 96px; text-align: right; font-variant-numeric: tabular-nums;
+                font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600;
+         padding: 2px 8px; border-radius: 999px; border: 1px solid var(--hairline); }
+  .tag.ok { color: var(--good); }
+  .tag.limit { color: var(--critical); }
+  .tag .ic { font-size: 11px; }
+  .mono { font-variant-numeric: tabular-nums; }
+  .empty { padding: 40px 18px; text-align: center; color: var(--muted); }
+  footer { margin-top: 18px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+         background: var(--track); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+  .err-banner { display: none; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px;
+    border: 1px solid var(--critical); color: var(--critical); background: var(--surface); font-size: 13px; }
+  @media (max-width: 860px) { .tiles { grid-template-columns: repeat(2,1fr); }
+    .meter-cell { min-width: 120px; } th:nth-child(5), td:nth-child(5) { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>限流额度面板</h1>
+      <div class="sub">服务端入口令牌桶 · 按调用方 × 接口显示剩余额度 · 消耗落 SQLite 限流表 · 调度任务按批汇总</div>
+    </div>
+    <div class="status-pill"><span id="dot" class="dot"></span><span id="conn">连接中…</span>
+      <span id="clock" class="mono"></span></div>
+  </header>
+
+  <div id="errBanner" class="err-banner"></div>
+
+  <section class="tiles">
+    <div class="tile"><div class="label">监控中的 调用方×接口</div><div class="value" id="tileKeys">–</div></div>
+    <div class="tile"><div class="label">当前剩余令牌合计</div><div class="value" id="tileRemaining">–</div></div>
+    <div class="tile"><div class="label">累计放行（流水）</div><div class="value" id="tileOk" style="color:var(--good)">–</div></div>
+    <div class="tile"><div class="label">累计限流拒绝（流水）</div><div class="value" id="tileRej" style="color:var(--critical)">–</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>每个调用方在每个接口上的剩余额度</h2>
+      <span class="hint">每 1 秒刷新 · 额度条 = 剩余 / 容量 · 低于 25% 转红并附状态文字</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>调用方</th>
+          <th>接口</th>
+          <th class="num">容量</th>
+          <th style="min-width:220px">剩余令牌（线性补充）</th>
+          <th class="num">补充速率</th>
+          <th class="num">最近窗口 通过/拒绝</th>
+          <th>状态</th>
+        </tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="7" class="empty">暂无数据——向 <code>/api/v1/invoke</code> 发请求后出现</td></tr></tbody>
+    </table>
+  </section>
+
+  <footer>
+    记账规则：令牌按时间线性补充（<code>add=(now-last)/quantum</code>），补充后时间戳按已入账量子推进并结转零头；
+    同一时刻连打 200 个请求通过数不超过容量。核心 C 组件的八条验收线由
+    <code>tests/test_ratelimit.c</code> 与 <code>tests/ratelimit_gate.sh</code> 自动判定。
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var rowsEl = document.getElementById("rows");
+  var dotEl = document.getElementById("dot");
+  var connEl = document.getElementById("conn");
+  var clockEl = document.getElementById("clock");
+  var errBanner = document.getElementById("errBanner");
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function fmt(n) { return Number(n || 0).toLocaleString("zh-CN"); }
+
+  function render(data) {
+    var keys = data.keys || [];
+    document.getElementById("tileKeys").textContent = String(keys.length);
+    var remSum = 0, okSum = 0, rejSum = 0;
+    keys.forEach(function (k) {
+      remSum += k.remaining || 0;
+      if (k.counts) { okSum += k.counts.admitted || 0; rejSum += k.counts.rejected || 0; }
+    });
+    document.getElementById("tileRemaining").innerHTML = fmt(remSum) + " <small>tokens</small>";
+    document.getElementById("tileOk").textContent = fmt(okSum);
+    document.getElementById("tileRej").textContent = fmt(rejSum);
+
+    if (!keys.length) {
+      rowsEl.innerHTML = '<tr><td colspan="7" class="empty">暂无数据——向 <code>/api/v1/invoke</code> 发请求后出现</td></tr>';
+      return;
+    }
+    var html = keys.map(function (k) {
+      var ratio = k.cap > 0 ? Math.max(0, Math.min(1, k.remaining / k.cap)) : 0;
+      var low = ratio < 0.25;
+      var pct = (ratio * 100).toFixed(1);
+      var summ = k.summary;
+      var win = summ ? (fmt(summ.admitted) + " / " + fmt(summ.rejected)) : "—";
+      var status = k.remaining <= 0
+        ? '<span class="tag limit"><span class="ic">●</span>已限流</span>'
+        : (low ? '<span class="tag limit"><span class="ic">●</span>额度紧张</span>'
+               : '<span class="tag ok"><span class="ic">●</span>正常</span>');
+      return '<tr>' +
+        '<td class="caller">' + esc(k.caller) + '</td>' +
+        '<td class="iface">' + esc(k.interface) + '</td>' +
+        '<td class="num mono">' + fmt(k.cap) + '</td>' +
+        '<td class="meter-cell"><div class="meter-row">' +
+          '<div class="track"><div class="fill' + (low ? ' low' : '') + '" style="width:' + pct + '%"></div></div>' +
+          '<div class="meter-text">' + fmt(k.remaining) + ' / ' + fmt(k.cap) + '</div>' +
+        '</div></td>' +
+        '<td class="num mono">' + Number(k.refill_per_sec || 0).toFixed(2) + ' /s</td>' +
+        '<td class="num mono">' + win + '</td>' +
+        '<td>' + status + '</td>' +
+      '</tr>';
+    }).join("");
+    rowsEl.innerHTML = html;
+  }
+
+  async function poll() {
+    try {
+      var resp = await fetch("/api/overview", { cache: "no-store" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      var data = await resp.json();
+      render(data);
+      dotEl.className = "dot";
+      connEl.textContent = "已连接 /api/overview";
+      errBanner.style.display = "none";
+      clockEl.textContent = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    } catch (e) {
+      dotEl.className = "dot err";
+      connEl.textContent = "连接失败，重试中";
+      errBanner.style.display = "block";
+      errBanner.textContent = "无法获取额度数据：" + e.message + "（服务端未启动或端口不可达）";
+    }
+  }
+  poll();
+  setInterval(poll, 1000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) poll();
+  });
+})();
+</script>
+</body>
+</html>

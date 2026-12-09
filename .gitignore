@@ -1,3 +1,8 @@
 build/
 *.o
 *.d
+
+# ratelimit_system 运行期产物
+__pycache__/
+*.pyc
+ratelimit_system/data/
