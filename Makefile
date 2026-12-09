@@ -1,6 +1,10 @@
 CC ?= gcc
+# 优化级别默认 -O2：60 ns/次的查询门槛需要编译器真正优化。
+# OPT=0 可手工做无优化构建做对照，此时性能门槛不适用。
+# sanitizer 构建验证正确性和内存安全；性能基准用 MODE=rel。
 BASE ?= -D_POSIX_C_SOURCE=200809L -std=c11 -Wall -Wextra -Iinclude -g -MMD
-MODE ?= asan
+OPT ?= 2
+MODE ?= rel
 ifeq ($(MODE),asan)
 SAN := -fsanitize=address,undefined -fno-omit-frame-pointer
 else ifeq ($(MODE),tsan)
@@ -8,7 +12,7 @@ SAN := -fsanitize=thread
 else
 SAN :=
 endif
-CFLAGS := $(BASE) $(SAN)
+CFLAGS := $(BASE) -O$(OPT) $(SAN)
 LDFLAGS := $(SAN)
 
 SRCS := $(wildcard src/*.c)
