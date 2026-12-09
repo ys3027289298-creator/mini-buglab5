@@ -24,7 +24,7 @@ build/$(MODE)/%.o: src/%.c | build/$(MODE)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 build/$(MODE)/test_%: tests/test_%.c $(OBJS) | build/$(MODE)
-	$(CC) $(CFLAGS) $< $(OBJS) $(LDFLAGS) -lpthread -o $@
+	$(CC) $(CFLAGS) $< $(OBJS) $(LDFLAGS) -lpthread -lm -o $@
 
 run: all
 	@for t in $(TESTS); do echo "== $$t"; ./$$t; echo "exit=$$?"; done
